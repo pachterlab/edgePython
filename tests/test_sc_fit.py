@@ -581,3 +581,36 @@ class TestShrinkScDisp:
         np.testing.assert_array_equal(f['dispersion'], orig_disp)
         np.testing.assert_array_equal(f['coefficients'], orig_coef)
         np.testing.assert_array_equal(f['se'], orig_se)
+
+
+class TestStage1Convergence:
+    """Regression test for issue #18: stage-1 L-BFGS-B stopped early.
+
+    scipy's ``ftol`` is relative, so with |f| ~ 1e5-1e6 the old
+    ``ftol=1e-6`` stopped hundreds of log-likelihood units above the
+    optimum and reported a spurious subject-level variance as converged.
+    Data from the issue's reprex: no subject effect (sigma2 = 0); genes
+    13, 15 and 17 previously returned sigma2 = 0.04-0.22.
+    """
+
+    def test_no_spurious_subject_variance(self):
+        rng = np.random.default_rng(1)
+        n_genes, k, cps, alpha = 20, 150, 130, 0.15
+        n = k * cps
+        subject = np.repeat(np.arange(k), cps)
+        lib = rng.lognormal(np.log(20000), 0.4, n)
+        x = rng.integers(0, 2, n).astype(float)
+        z = (subject < k // 2).astype(float)
+        mean_count = np.exp(rng.uniform(0, np.log(50), n_genes))
+        mu = (mean_count[:, None] * lib / lib.mean()
+              * np.exp(0.2 * (x - 0.5)))
+        Y = rng.poisson(rng.gamma(1 / alpha, mu * alpha))
+        design = pd.DataFrame({"intercept": 1.0, "x": x, "z": z})
+
+        fit = ep.glm_sc_fit({"counts": Y[[13, 15, 17]]}, design=design,
+                            sample=subject.astype(str), offset=lib,
+                            verbose=False)
+        assert np.all(fit['convergence'] == 1)
+        assert np.all(fit['sigma_sample'] < 1e-3)
+        # R nebula 1.5.9 gives SE(z) 0.006-0.007 for these genes
+        assert np.all(fit['se'][:, 2] < 0.01)

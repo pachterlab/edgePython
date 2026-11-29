@@ -850,6 +850,42 @@ def _check_conv(repml, conv, nb, vare, min_bounds, max_bounds, cutoff=1e-8):
     return conv
 
 
+def _lbfgsb_abs_ftol(fun, x0, bounds, args, eps=1e-6, maxiter=1000,
+                     max_restarts=10):
+    """L-BFGS-B with an *absolute* tolerance on f, as in R nebula.
+
+    R nebula runs stage 1 with ``nloptr::lbfgs(control=list(ftol_abs=1e-6))``.
+    scipy's ``ftol`` is relative, so with |f| ~ 1e5-1e6 a plain ``ftol=1e-6``
+    lets the optimiser stop while f still drops by O(1) per iteration
+    (issue #18).  We rescale ftol by |f| to get an absolute tolerance, and
+    restart from the returned point (fresh Hessian approximation) until a
+    restart no longer improves f by more than ``10 * eps``; this also gets
+    past stalls where scipy's line search stops making progress.
+
+    Returns
+    -------
+    tuple: (x, is_conv) with is_conv 1 when the final restart made no
+    progress (a stationary point) and 0 otherwise.
+    """
+    x = np.asarray(x0, dtype=np.float64)
+    f = fun(x, *args)[0]
+    if not np.isfinite(f):
+        return x, 0
+    for _ in range(max_restarts):
+        res = _minimize(
+            fun, x, args=args, method='L-BFGS-B', jac=True, bounds=bounds,
+            options={'ftol': eps / max(abs(f), 1.0), 'maxiter': maxiter},
+        )
+        if not np.isfinite(res.fun):
+            return x, 0
+        improvement = f - res.fun
+        if res.fun < f:
+            x, f = res.x, res.fun
+        if improvement <= 10 * eps and res.nit < maxiter:
+            return x, 1
+    return x, 0
+
+
 # ---------------------------------------------------------------------------
 # Per-gene fitting
 # ---------------------------------------------------------------------------
@@ -889,18 +925,11 @@ def _fit_gene_nebula_ln(gene_idx, y_gene, X, offset, fid, cumsumy_gene,
 
     # Stage 1: L-BFGS-B
     try:
-        res = _minimize(
-            _ptmg_negll_and_grad,
-            para_init,
-            args=(X, offset, Y, n_onetwo, ytwo, fid, cumsumy_gene,
-                  posind, posindy, nb, nind, k),
-            method='L-BFGS-B',
-            jac=True,
-            bounds=bounds,
-            options={'ftol': 1e-6, 'maxiter': 200},
+        refp, is_conv = _lbfgsb_abs_ftol(
+            _ptmg_negll_and_grad, para_init, bounds,
+            (X, offset, Y, n_onetwo, ytwo, fid, cumsumy_gene,
+             posind, posindy, nb, nind, k),
         )
-        refp = res.x
-        is_conv = 1 if res.success else 0
     except Exception:
         # Fallback: use initial values
         refp = para_init.copy()
