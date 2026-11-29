@@ -2,7 +2,7 @@
 # Machine-readable specification with typed schema and controlled vocabularies.
 #
 # Schema version: 1.0.0
-# Generated: 2025-02-09; updated 2026-10-24 for edgePython 0.5.1
+# Generated: 2025-02-09; updated 2026-11-29 for edgePython 0.5.2
 # Format: YAML 1.2
 
 # =====================================================================
@@ -11,7 +11,7 @@
 
 package:
   name: edgePython
-  version: "0.5.1"
+  version: "0.5.2"
   description: >-
     Python port of the edgeR Bioconductor package for empirical analysis
     of digital gene expression data.
