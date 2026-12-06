@@ -5,7 +5,7 @@ edgePython: Python port of the edgeR Bioconductor package.
 Empirical analysis of digital gene expression data in Python.
 """
 
-__version__ = "0.5.2"
+__version__ = "0.5.3"
 
 # --- Options (edgeR compatibility mode) ---
 from .options import set_options, get_option, option_context
