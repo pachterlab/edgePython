@@ -8,6 +8,7 @@ Port of edgeR's glmFit, glmQLFit, mglmOneGroup, mglmOneWay.
 import numpy as np
 import warnings
 from .compressed_matrix import CompressedMatrix
+from .options import edger_mode
 from .glm_kernels import fit_one_group_mat, fit_one_way_mat, groups_from_design
 from .glm_levenberg import mglm_levenberg, nbinom_deviance
 from .utils import (expand_as_matrix, design_as_factor, pred_fc,
@@ -370,7 +371,9 @@ def glm_ql_fit(y, design=None, dispersion=None, offset=None, lib_size=None,
     top_proportion : float, optional
         Proportion of top-abundance genes for dispersion estimation. The
         default is edgeR's choice, chooseLowessSpan(ngenes * sqrt(df),
-        small.n = 20, min.span = 0.02); edgeR 5.0 no longer exposes it.
+        small.n = 20, min.span = 0.02). edgeR 5.0 no longer has this
+        argument and silently ignores it; in edgeR mode
+        (``set_options(edgeR=True)``) it is ignored too, with a warning.
     keep_unit_mat : bool
         Not implemented; edgeR 5.0 removed this argument.
 
@@ -479,6 +482,10 @@ def glm_ql_fit(y, design=None, dispersion=None, offset=None, lib_size=None,
         if dispersion is None:
             # Cox-Reid common dispersion of the most abundant genes, as in
             # edgeR's coxreid_disp_top: no row filtering or subsetting
+            if top_proportion is not None and edger_mode():
+                warnings.warn("top_proportion is ignored in edgeR mode, as "
+                              "edgeR 5.0's glmQLFit() has no such argument.")
+                top_proportion = None
             if top_proportion is None:
                 df_residual = nlibs - design.shape[1]
                 top_proportion = choose_lowess_span(
