@@ -17,6 +17,25 @@ from .glm_levenberg import _expand_compressed, _expand_dispersion
 from .limma_port import contrast_as_coef
 
 
+def _reduce_contrast(contrast, nbeta):
+    """Validate contrast and keep linearly independent columns (as R's qr())."""
+    contrast = np.asarray(contrast, dtype=np.float64)
+    contrast_mat = contrast.reshape(-1, 1) if contrast.ndim == 1 else contrast
+    if contrast_mat.shape[0] != nbeta:
+        raise ValueError("Length of contrast must equal number of columns in design")
+    keep, basis = [], np.zeros((nbeta, 0))
+    for j in range(contrast_mat.shape[1]):
+        col = contrast_mat[:, j]
+        norm = np.linalg.norm(col)
+        resid = col - basis @ (basis.T @ col)
+        if norm > 0 and np.linalg.norm(resid) >= 1e-7 * norm:
+            keep.append(j)
+            basis = np.column_stack([basis, resid / np.linalg.norm(resid)])
+    if not keep:
+        raise ValueError("contrasts are all zero")
+    return contrast_mat[:, keep]
+
+
 def glm_lrt(glmfit, coef=None, contrast=None):
     """Likelihood ratio test for GLM coefficients.
 
@@ -52,38 +71,27 @@ def glm_lrt(glmfit, coef=None, contrast=None):
         if coef is None:
             coef = nbeta - 1  # last column (0-indexed)
 
-        if isinstance(coef, (int, np.integer)):
-            coef = [coef]
-        coef = list(set(coef))
+        coef = list(dict.fromkeys(np.atleast_1d(coef).tolist()))
         coef_name = [coef_names[c] for c in coef]
-
         logFC = glmfit['coefficients'][:, coef] / np.log(2)
+        test_coef = coef
+        logfc_names = coef_name
     else:
-        contrast = np.asarray(contrast, dtype=np.float64)
-        if contrast.ndim == 1:
-            contrast = contrast.reshape(-1, 1)
-
-        ncontrasts = np.linalg.matrix_rank(contrast)
-        if ncontrasts == 0:
-            raise ValueError("contrasts are all zero")
-
-        coef = list(range(ncontrasts))
-        logFC = (glmfit['coefficients'] @ contrast) / np.log(2)
-
-        # Reform design
-        Q, R = np.linalg.qr(contrast, mode='complete')
-        design = design @ Q
-
-        if ncontrasts > 1:
-            coef_name = f"LR test on {ncontrasts} degrees of freedom"
+        contrast_mat = _reduce_contrast(contrast, nbeta)
+        reform = contrast_as_coef(design, contrast_mat, first=True)
+        test_coef = reform['coef']
+        design = reform['design']
+        if len(test_coef) > 1:
+            coef_name = f"LR test on {len(test_coef)} degrees of freedom"
         else:
-            coef_name = "contrast"
-
-    if len(coef) == 1 and logFC.ndim == 2:
-        logFC = logFC.ravel()
+            c = contrast_mat[:, 0]
+            coef_name = " ".join(f"{c[j]:g}*{coef_names[j]}" for j in range(nbeta) if c[j] != 0)
+        logFC = (glmfit['coefficients'] @ contrast_mat) / np.log(2)
+        logfc_names = [str(j + 1) for j in range(contrast_mat.shape[1])]
+    ncoef = len(test_coef)
 
     # Null design matrix
-    keep_cols = [i for i in range(design.shape[1]) if i not in coef]
+    keep_cols = [i for i in range(design.shape[1]) if i not in test_coef]
     design0 = design[:, keep_cols]
 
     # Null fit
@@ -108,8 +116,12 @@ def glm_lrt(glmfit, coef=None, contrast=None):
     LRT_pvalue = chi2.sf(np.maximum(LR, 0), df=df_test_val)
 
     # Build output table
+    if ncoef == 1:
+        logfc_cols = {'logFC': np.asarray(logFC).reshape(-1)}
+    else:
+        logfc_cols = {f'logFC.{n}': logFC[:, k] for k, n in enumerate(logfc_names)}
     table = pd.DataFrame({
-        'logFC': logFC if logFC.ndim == 1 else logFC[:, 0],
+        **logfc_cols,
         'logCPM': glmfit['AveLogCPM'],
         'LR': LR,
         'PValue': LRT_pvalue
@@ -176,8 +188,7 @@ def glm_ql_ftest(glmfit, coef=None, contrast=None, poisson_bound=True, fc=1.0,
         test_coef = coef
         logfc_names = coef_name
     else:
-        contrast = np.asarray(contrast, dtype=np.float64)
-        contrast_mat = contrast.reshape(-1, 1) if contrast.ndim == 1 else contrast
+        contrast_mat = _reduce_contrast(contrast, nbeta)
         reform = contrast_as_coef(design, contrast_mat, first=True)
         test_coef = reform['coef']
         design = reform['design']
