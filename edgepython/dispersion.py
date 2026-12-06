@@ -12,6 +12,7 @@ import warnings
 
 from .expression import ave_log_cpm
 from .compressed_matrix import CompressedMatrix
+from .options import edger_mode
 from .utils import (expand_as_matrix, moving_average_by_col, cut_with_min_n,
                     drop_empty_levels, systematic_subset, optimize_brent)
 from .smoothing import locfit_by_col, loess_by_col
@@ -186,7 +187,11 @@ def estimate_disp(y, design=None, group=None, lib_size=None, offset=None,
 
         if design is None:
             design = dge.get('design')
-        else:
+        elif not edger_mode():
+            # edgeR documents that estimateDisp stores the design in the
+            # DGEList, but edgeR 5.0 does not (its assignment is
+            # y$design <- y$design), so a later glmQLFit(y) without a design
+            # silently drops all but the group terms. edgeR mode reproduces that.
             dge['design'] = design
 
         d = estimate_disp(

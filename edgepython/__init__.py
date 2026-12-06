@@ -7,6 +7,9 @@ Empirical analysis of digital gene expression data in Python.
 
 __version__ = "0.5.2"
 
+# --- Options (edgeR compatibility mode) ---
+from .options import set_options, get_option, option_context
+
 # --- Classes ---
 from .classes import DGEList, DGEExact, DGEGLM, DGELRT, TopTags, PCList, DGEBIN
 from .classes import cbind_dgelist, rbind_dgelist

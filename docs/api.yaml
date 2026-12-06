@@ -4448,6 +4448,70 @@ api:
       - lun2016
 
   # -----------------------------------------------------------------
+  # Options (edgeR mode)
+  # -----------------------------------------------------------------
+
+  - name: set_options
+    kind: function
+    domain: utilities
+    module: edgepython.options
+    r_equivalent: null
+    description: >-
+      edgePython addition. Set global options and return the previous
+      values. The only option is edgeR (default false, or true when the
+      environment variable EDGEPYTHON_EDGER=1 is set). With edgeR=True,
+      edgePython reproduces edgeR 5 exactly, including the edgeR bugs it
+      otherwise corrects: estimate_disp does not store the design in a
+      DGEList, and glm_ql_fit ignores top_proportion. The MCP server's
+      --edgeR flag sets it.
+    params:
+      - name: edgeR
+        type: bool
+    returns:
+      type: dict
+    impl_status: complete
+    test_status: tested_both
+    test_files:
+      - test_edger_mode.py
+
+  - name: get_option
+    kind: function
+    domain: utilities
+    module: edgepython.options
+    r_equivalent: null
+    description: >-
+      edgePython addition. Current value of a global option set by
+      set_options.
+    params:
+      - name: name
+        type: str
+        required: true
+    returns:
+      type: bool
+    impl_status: complete
+    test_status: tested
+    test_files:
+      - test_edger_mode.py
+
+  - name: option_context
+    kind: function
+    domain: utilities
+    module: edgepython.options
+    r_equivalent: null
+    description: >-
+      edgePython addition. Context manager that sets options, for example
+      edgeR=True, within a with block and restores them afterwards.
+    params:
+      - name: edgeR
+        type: bool
+    returns:
+      type: None
+    impl_status: complete
+    test_status: tested
+    test_files:
+      - test_edger_mode.py
+
+  # -----------------------------------------------------------------
   # Voom / limma RNA-seq weighting
   # -----------------------------------------------------------------
 

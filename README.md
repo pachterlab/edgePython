@@ -2,7 +2,7 @@
 
 `edgePython` is a Python implementation of the Bioconductor `edgeR` package for differential analysis of genomics count data. It also includes a new single-cell differential expression method that extends the NEBULA-LN negative binomial mixed model with edgeR's TMM normalization and empirical Bayes dispersion shrinkage.
 
-**edgePython 0.5.2 matches edgeR 5.0.** edgePython's version numbers follow edgeR's major version with a leading 0 (edgePython 0.5 corresponds to edgeR 5). Results are checked function by function against edgeR 4.99.8 and limma 3.99.2, the Bioconductor development versions that become edgeR 5.0, and agree to within numerical precision (typically a relative difference of 1e-8 or less). The reference values come from [tests/data/edger5_parity.R](tests/data/edger5_parity.R) and are checked by [tests/test_edger5_parity.py](tests/test_edger5_parity.py). Where edgeR 5.0 has a bug, edgePython does what edgeR intends instead; these cases are listed under [edgeR bugs corrected in edgePython](#edger-bugs-corrected-in-edgepython).
+**edgePython 0.5.2 matches edgeR 5.0.** edgePython's version numbers follow edgeR's major version with a leading 0 (edgePython 0.5 corresponds to edgeR 5). Results are checked function by function against edgeR 4.99.8 and limma 3.99.2, the Bioconductor development versions that become edgeR 5.0, and agree to within numerical precision (typically a relative difference of 1e-8 or less). The reference values come from [tests/data/edger5_parity.R](tests/data/edger5_parity.R) and are checked by [tests/test_edger5_parity.py](tests/test_edger5_parity.py). Where edgeR 5.0 has a bug, edgePython does what edgeR intends instead; these cases are listed under [edgeR bugs corrected in edgePython](#edger-bugs-corrected-in-edgepython). To reproduce edgeR exactly instead, bugs included, use [edgeR mode](#edger-mode).
 
 [![PyPI version](https://img.shields.io/pypi/v/edgepython)](https://pypi.org/project/edgepython/)
 [![PyPI downloads](https://static.pepy.tech/badge/edgepython)](https://pepy.tech/project/edgepython)
@@ -157,6 +157,23 @@ These were found in edgeR 4.99.8 (the development version of edgeR 5.0) while ch
 - **`catchSalmon` without bootstrap or Gibbs samples** (and the other transcript-level readers, which share the code) divides the counts by missing overdispersions and fails with "NA counts not allowed". edgePython leaves the counts undivided.
 - **`catchKallistoGene` with `remove.version=TRUE`** keeps version numbers on the gene IDs from `tx2gene`, unlike `catchSalmonGene`, whose documentation says `remove.version` applies to transcript and gene IDs. edgePython removes them.
 - **`binFit`/`binQLFit` with a rank-deficient weighted design** (for example a locus with no coverage in a batch) return that locus's coefficients in LINPACK's pivoted column order, so values appear under the wrong coefficients, which also affects `binQLFTest` TREAT/UPSHOT p-values. edgePython keeps the design's column order, with 0 for the inestimable coefficient.
+- **`estimateDisp` does not store the design** (edgeR 4.99.15 and later, including edgeR 5.0). Its manual page says the design is added to the DGEList, but the assignment is `y$design <- y$design`. A later `glmQLFit(y)` or `glmFit(y)` without a design then fits `~group`, silently dropping batch and other terms; in one real data set this nearly halved the number of DE genes. edgePython stores the design. In edgeR mode it does not.
+- **`estimateDisp` on zero genes** stops with "object 'prior.n' not found" (edgeR 5.0 and later). edgePython returns the empty result that edgeR's code intends, in both modes.
+- **`glmQLFit(top.proportion=)`**: edgeR 4.99.0 removed the argument without a deprecation, and because `...` is passed on to `glmFit`, edgeR silently ignores it, as it does `keep.unit.mat`. edgePython still uses `top_proportion`. In edgeR mode it ignores it with a warning.
+
+## edgeR mode
+
+By default edgePython corrects the edgeR bugs listed above. To reproduce edgeR exactly, bugs included, turn on edgeR mode:
+
+```python
+import edgepython as ep
+ep.set_options(edgeR=True)            # for the rest of the session
+
+with ep.option_context(edgeR=True):   # or only within a block
+    d = ep.estimate_disp(y, design)
+```
+
+It can also be turned on with the environment variable `EDGEPYTHON_EDGER=1`, or for the MCP server with `python3 MCP/edgepython_server.py --edgeR`. edgeR mode currently reproduces the `estimateDisp` design handling and the ignored `top_proportion` argument; cases where edgeR stops with an error are not reproduced. [tests/test_edger_mode.py](tests/test_edger_mode.py) checks both modes, comparing edgeR mode with edgeR 5 output from [tests/data/edger_mode.R](tests/data/edger_mode.R).
 
 ## Examples
 

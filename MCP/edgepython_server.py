@@ -7,7 +7,8 @@ step-by-step: load data → filter → normalize → estimate dispersions →
 fit model → test contrasts → get results → generate plots.
 
 Usage:
-    python3 edgepython_server.py
+    python3 edgepython_server.py           # edgePython defaults (edgeR bugs fixed)
+    python3 edgepython_server.py --edgeR   # reproduce edgeR exactly
 """
 
 import os
@@ -2959,4 +2960,12 @@ def reset_sc_state() -> str:
 # ---------------------------------------------------------------------------
 
 if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description="edgePython MCP server")
+    parser.add_argument("--edgeR", action="store_true",
+                        help="reproduce edgeR exactly, including the edgeR bugs "
+                             "that edgePython fixes by default")
+    args = parser.parse_args()
+    if args.edgeR:
+        ep.set_options(edgeR=True)
     mcp.run()
