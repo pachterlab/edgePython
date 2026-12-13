@@ -611,8 +611,20 @@ class TestCustomContrasts:
         assert top['PValue'] < 1e-8
 
 
+@pytest.mark.parametrize('edger', [False, True], ids=['default', 'edgeR-mode'])
 class TestMultiCoefAndRankDeficientContrasts:
-    """Rank-deficient contrast matrices and multi-coef logFC columns in glm_lrt / glm_ql_ftest."""
+    """Rank-deficient contrasts and multi-coef logFC columns in glm_lrt / glm_ql_ftest.
+
+    As in edgeR's glmLRT and glmQLFTest, the test uses the linearly independent
+    contrast columns, while logFC is reported for every contrast column given.
+    Statistics are the same in both modes; only the comparison label of a
+    rank-1 multi-column contrast differs (edgeR mode reproduces edgeR's).
+    """
+
+    @pytest.fixture(autouse=True)
+    def _mode(self, edger):
+        with ep.option_context(edgeR=edger):
+            yield
 
     @staticmethod
     def _make_fits():
@@ -634,31 +646,56 @@ class TestMultiCoefAndRankDeficientContrasts:
         y = ep.estimate_disp(y, design)
         return ep.glm_fit(y, design), ep.glm_ql_fit(y, design)
 
-    def test_glm_lrt_rank_deficient_contrast_matches_full_rank(self):
+    @staticmethod
+    def _check_logfc(table, fit, contrast):
+        expected = fit['coefficients'] @ contrast / np.log(2)
+        cols = [c for c in table.columns if c.startswith('logFC')]
+        assert cols == [f'logFC.{k + 1}' for k in range(contrast.shape[1])]
+        for k, c in enumerate(cols):
+            np.testing.assert_allclose(table[c], expected[:, k], rtol=1e-12)
+
+    def test_glm_lrt_rank_deficient_contrast_matches_full_rank(self, edger):
         fit, _ = self._make_fits()
         c_full = np.array([[0, 0], [1, 0], [0, 1]], dtype=float)
         c_dup = np.array([[0, 0, 0], [1, 2, 0], [0, 0, 1]], dtype=float)
         c_zero_first = np.array([[0, 0, 0], [0, 1, 0], [0, 0, 1]], dtype=float)
 
         ref = ep.glm_lrt(fit, contrast=c_full)
+        assert ref['comparison'] == "LR test on 2 degrees of freedom"
         for c_rank_def in (c_dup, c_zero_first):
             res = ep.glm_lrt(fit, contrast=c_rank_def)
             assert res['df.test'] == 2
-            assert list(res['table'].columns) == ['logFC.1', 'logFC.2', 'logCPM', 'LR', 'PValue']
+            assert res['comparison'] == "LR test on 2 degrees of freedom"
+            assert list(res['table'].columns)[-3:] == ['logCPM', 'LR', 'PValue']
+            self._check_logfc(res['table'], fit, c_rank_def)
             np.testing.assert_allclose(res['table']['LR'], ref['table']['LR'], rtol=1e-12)
             np.testing.assert_allclose(res['table']['PValue'], ref['table']['PValue'], rtol=1e-12)
-            np.testing.assert_allclose(res['table']['logFC.1'], ref['table']['logFC.1'], rtol=1e-12)
-            np.testing.assert_allclose(res['table']['logFC.2'], ref['table']['logFC.2'], rtol=1e-12)
 
+    def test_glm_lrt_rank1_multi_column_contrast(self, edger):
+        fit, _ = self._make_fits()
         c_rank1 = np.array([[0, 0], [1, 2], [-1, -2]], dtype=float)
         ref1 = ep.glm_lrt(fit, contrast=np.array([0, 1, -1], dtype=float))
+        assert ref1['comparison'] == "1*coef1 -1*coef2"
         res1 = ep.glm_lrt(fit, contrast=c_rank1)
         assert res1['df.test'] == 1
-        assert list(res1['table'].columns) == ['logFC', 'logCPM', 'LR', 'PValue']
+        self._check_logfc(res1['table'], fit, c_rank1)
         np.testing.assert_allclose(res1['table']['LR'], ref1['table']['LR'], rtol=1e-12)
         np.testing.assert_allclose(res1['table']['PValue'], ref1['table']['PValue'], rtol=1e-12)
+        if edger:
+            # edgeR 5.0 labels this "1*grpB -1*grpC 2*NA -2*NA"
+            assert res1['comparison'] == "1*coef1 -1*coef2 2*NA -2*NA"
+        else:
+            assert res1['comparison'] == "1*coef1 -1*coef2"
 
-    def test_glm_lrt_multi_coef_columns_order_and_decide_tests(self):
+    def test_contrast_column_names(self, edger):
+        fit, fit_ql = self._make_fits()
+        cm = pd.DataFrame({'BvsA': [0, 1, 0], 'CvsA': [0, 0, 1]}, dtype=float)
+        for res in (ep.glm_lrt(fit, contrast=cm), ep.glm_ql_ftest(fit_ql, contrast=cm)):
+            assert list(res['table'].columns)[:2] == ['logFC.BvsA', 'logFC.CvsA']
+        one = pd.DataFrame({'BvsC': [0, 1, -1]}, dtype=float)
+        assert list(ep.glm_lrt(fit, contrast=one)['table'].columns)[0] == 'logFC'
+
+    def test_glm_lrt_multi_coef_columns_order_and_decide_tests(self, edger):
         fit, _ = self._make_fits()
         lrt = ep.glm_lrt(fit, coef=[2, 1])
         assert lrt['comparison'] == ['coef2', 'coef1']
@@ -672,7 +709,7 @@ class TestMultiCoefAndRankDeficientContrasts:
         assert dt_lfc[0] == 1 and dt_lfc[2] == 1
         assert np.all(dt_lfc[[1, 3, 4, 5]] == 0)
 
-    def test_glm_ql_ftest_rank_deficient_contrast_matches_full_rank(self):
+    def test_glm_ql_ftest_rank_deficient_contrast_matches_full_rank(self, edger):
         _, fit_ql = self._make_fits()
         c_full = np.array([[0, 0], [1, 0], [0, 1]], dtype=float)
         c_dup = np.array([[0, 0, 0], [1, 2, 0], [0, 0, 1]], dtype=float)
@@ -680,8 +717,12 @@ class TestMultiCoefAndRankDeficientContrasts:
         ref = ep.glm_ql_ftest(fit_ql, contrast=c_full)
         res = ep.glm_ql_ftest(fit_ql, contrast=c_dup)
         assert res['df.test'] == 2
-        assert list(res['table'].columns) == ['logFC.1', 'logFC.2', 'logCPM', 'F', 'PValue']
+        assert list(res['table'].columns) == ['logFC.1', 'logFC.2', 'logFC.3', 'logCPM', 'F', 'PValue']
+        self._check_logfc(res['table'], fit_ql, c_dup)
         np.testing.assert_allclose(res['table']['F'], ref['table']['F'], rtol=1e-12)
         np.testing.assert_allclose(res['table']['PValue'], ref['table']['PValue'], rtol=1e-12)
-        np.testing.assert_allclose(res['table']['logFC.1'], ref['table']['logFC.1'], rtol=1e-12)
-        np.testing.assert_allclose(res['table']['logFC.2'], ref['table']['logFC.2'], rtol=1e-12)
+
+        # a fold-change threshold is applied to the independent columns only
+        ref_t = ep.glm_ql_ftest(fit_ql, contrast=c_full, lfc=1.0)
+        res_t = ep.glm_ql_ftest(fit_ql, contrast=c_dup, lfc=1.0)
+        np.testing.assert_allclose(res_t['table']['PValue'], ref_t['table']['PValue'], rtol=1e-12)

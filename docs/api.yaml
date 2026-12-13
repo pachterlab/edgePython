@@ -2010,11 +2010,17 @@ api:
         type: [int, list]
         description: Coefficient index (or indices) to test.
       - name: contrast
-        type: ndarray
-        description: Contrast vector or matrix for the test.
+        type: [ndarray, DataFrame]
+        description: >-
+          Contrast vector or matrix for the test. Linearly dependent columns
+          are dropped from the test, as in edgeR; logFC is still reported for
+          every column (named by a DataFrame's column names).
     returns:
       type: dict
-      description: DGELRT-like dict with table (logFC, logCPM, LR, PValue).
+      description: >-
+        DGELRT-like dict with table (logFC, logCPM, LR, PValue). With more
+        than one coefficient or contrast column, logFC becomes one
+        logFC.<name> column each.
     impl_status: complete
     test_status: tested_both
     test_files:
@@ -2042,7 +2048,8 @@ api:
       - name: coef
         type: [int, list]
       - name: contrast
-        type: ndarray
+        type: [ndarray, DataFrame]
+        description: As for glm_lrt.
       - name: poisson_bound
         type: bool
         default: true
@@ -2059,7 +2066,7 @@ api:
         description: With a threshold, use UPSHOT rather than plain TREAT.
     returns:
       type: dict
-      description: DGELRT-like dict with table (logFC, logCPM, F, PValue).
+      description: DGELRT-like dict with table (logFC, logCPM, F, PValue); logFC columns as for glm_lrt.
     impl_status: complete
     test_status: tested_both
     test_files:
@@ -4462,7 +4469,9 @@ api:
       environment variable EDGEPYTHON_EDGER=1 is set). With edgeR=True,
       edgePython reproduces edgeR 5 exactly, including the edgeR bugs it
       otherwise corrects: estimate_disp does not store the design in a
-      DGEList, and glm_ql_fit ignores top_proportion. The MCP server's
+      DGEList, glm_ql_fit ignores top_proportion, and glm_lrt and
+      glm_ql_ftest label a rank-1 multi-column contrast as edgeR does
+      (for example "1*coef1 -1*coef2 2*NA -2*NA"). The MCP server's
       --edgeR flag sets it.
     params:
       - name: edgeR

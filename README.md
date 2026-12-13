@@ -160,6 +160,7 @@ These were found in edgeR 4.99.8 (the development version of edgeR 5.0) while ch
 - **`estimateDisp` does not store the design** (edgeR 4.99.15 and later, including edgeR 5.0). Its manual page says the design is added to the DGEList, but the assignment is `y$design <- y$design`. A later `glmQLFit(y)` or `glmFit(y)` without a design then fits `~group`, silently dropping batch and other terms; in one real data set this nearly halved the number of DE genes. edgePython stores the design. In edgeR mode it does not.
 - **`estimateDisp` on zero genes** stops with "object 'prior.n' not found" (edgeR 5.0 and later). edgePython returns the empty result that edgeR's code intends, in both modes.
 - **`glmQLFit(top.proportion=)`**: edgeR 4.99.0 removed the argument without a deprecation, and because `...` is passed on to `glmFit`, edgeR silently ignores it, as it does `keep.unit.mat`. edgePython still uses `top_proportion`. In edgeR mode it ignores it with a warning.
+- **`glmLRT`/`glmQLFTest` comparison label for a rank-1 contrast matrix with more than one column**: edgeR pastes all columns of the matrix against the coefficient names, padding them with NA (for example `1*grpB -1*grpC 2*NA -2*NA`). edgePython labels the test with its first independent contrast column (`1*grpB -1*grpC`). In edgeR mode it gives edgeR's label. The test statistics, p-values and logFC columns are the same in both modes.
 
 ## edgeR mode
 
@@ -173,7 +174,7 @@ with ep.option_context(edgeR=True):   # or only within a block
     d = ep.estimate_disp(y, design)
 ```
 
-It can also be turned on with the environment variable `EDGEPYTHON_EDGER=1`, or for the MCP server with `python3 MCP/edgepython_server.py --edgeR`. edgeR mode currently reproduces the `estimateDisp` design handling and the ignored `top_proportion` argument; cases where edgeR stops with an error are not reproduced. [tests/test_edger_mode.py](tests/test_edger_mode.py) checks both modes, comparing edgeR mode with edgeR 5 output from [tests/data/edger_mode.R](tests/data/edger_mode.R).
+It can also be turned on with the environment variable `EDGEPYTHON_EDGER=1`, or for the MCP server with `python3 MCP/edgepython_server.py --edgeR`. edgeR mode currently reproduces the `estimateDisp` design handling, the ignored `top_proportion` argument and the `glmLRT`/`glmQLFTest` label of a rank-1 contrast matrix; cases where edgeR stops with an error are not reproduced. [tests/test_edger_mode.py](tests/test_edger_mode.py) checks both modes, comparing edgeR mode with edgeR 5 output from [tests/data/edger_mode.R](tests/data/edger_mode.R).
 
 ## Examples
 

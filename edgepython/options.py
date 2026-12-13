@@ -21,6 +21,10 @@ Behaviours that differ between the default and edgeR mode:
 - ``glm_ql_fit``: by default ``top_proportion`` sets the proportion of genes
   used for the working NB dispersion. edgeR 5.0 (since 4.99.0) has no such
   argument and silently ignores it; in edgeR mode it is ignored too.
+- ``glm_lrt`` / ``glm_ql_ftest`` with a rank-1 contrast matrix of more than
+  one column: by default the comparison is labelled with the first independent
+  contrast column. edgeR pastes the whole matrix against the coefficient names
+  (for example "1*grpB -1*grpC 2*NA -2*NA"); edgeR mode reproduces that label.
 
 Cases where edgeR stops with an error (for example ``estimateDisp`` on zero
 genes) are not reproduced: edgePython returns a result in both modes.

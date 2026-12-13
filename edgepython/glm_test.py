@@ -15,6 +15,7 @@ from scipy.special import betainccinv, betaincinv, gammaln
 from .expression import ave_log_cpm
 from .glm_levenberg import _expand_compressed, _expand_dispersion
 from .limma_port import contrast_as_coef
+from .options import edger_mode
 
 
 def _reduce_contrast(contrast, nbeta):
@@ -34,6 +35,52 @@ def _reduce_contrast(contrast, nbeta):
     if not keep:
         raise ValueError("contrasts are all zero")
     return contrast_mat[:, keep]
+
+
+def _prepare_contrast(contrast, nbeta, coef_names):
+    """Contrast matrices, logFC column names and comparison label, as in edgeR.
+
+    Returns ``(contrast_full, contrast_test, logfc_names, coef_name)``. As in
+    edgeR's glmLRT, logFC is reported for every column of the contrast given,
+    named by the contrast's column names if it has them (a DataFrame), while
+    the test uses only its linearly independent columns (``contrast_test``).
+
+    For a contrast of rank 1 with more than one column, edgeR 5.0 builds the
+    comparison label from all columns of the matrix at once and pads the
+    coefficient names with NA (for example "1*grpB -1*grpC 2*NA -2*NA").
+    edgePython labels the test with its first independent column instead;
+    edgeR mode reproduces edgeR's label.
+    """
+    names = None
+    if hasattr(contrast, 'columns'):
+        names = [str(c) for c in contrast.columns]
+    contrast_full = np.asarray(contrast, dtype=np.float64)
+    if contrast_full.ndim == 1:
+        contrast_full = contrast_full.reshape(-1, 1)
+    contrast_test = _reduce_contrast(contrast_full, nbeta)
+    if names is None:
+        names = [str(j + 1) for j in range(contrast_full.shape[1])]
+
+    ntest = contrast_test.shape[1]
+    if ntest > 1:
+        coef_name = f"LR test on {ntest} degrees of freedom"
+    elif edger_mode() and contrast_full.shape[1] > 1:
+        flat = contrast_full.ravel(order='F')
+        coef_name = " ".join(
+            f"{flat[p]:g}*{coef_names[p] if p < nbeta else 'NA'}"
+            for p in np.flatnonzero(flat != 0))
+    else:
+        c = contrast_test[:, 0]
+        coef_name = " ".join(f"{c[j]:g}*{coef_names[j]}" for j in range(nbeta) if c[j] != 0)
+    return contrast_full, contrast_test, names, coef_name
+
+
+def _logfc_columns(logFC, names):
+    """logFC table columns: 'logFC' for one column, else 'logFC.<name>' (as R's data.frame)."""
+    logFC = np.asarray(logFC)
+    if logFC.ndim == 1 or logFC.shape[1] == 1:
+        return {'logFC': logFC.reshape(-1)}
+    return {f'logFC.{n}': logFC[:, k] for k, n in enumerate(names)}
 
 
 def glm_lrt(glmfit, coef=None, contrast=None):
@@ -77,17 +124,12 @@ def glm_lrt(glmfit, coef=None, contrast=None):
         test_coef = coef
         logfc_names = coef_name
     else:
-        contrast_mat = _reduce_contrast(contrast, nbeta)
+        contrast_full, contrast_mat, logfc_names, coef_name = _prepare_contrast(
+            contrast, nbeta, coef_names)
         reform = contrast_as_coef(design, contrast_mat, first=True)
         test_coef = reform['coef']
         design = reform['design']
-        if len(test_coef) > 1:
-            coef_name = f"LR test on {len(test_coef)} degrees of freedom"
-        else:
-            c = contrast_mat[:, 0]
-            coef_name = " ".join(f"{c[j]:g}*{coef_names[j]}" for j in range(nbeta) if c[j] != 0)
-        logFC = (glmfit['coefficients'] @ contrast_mat) / np.log(2)
-        logfc_names = [str(j + 1) for j in range(contrast_mat.shape[1])]
+        logFC = (glmfit['coefficients'] @ contrast_full) / np.log(2)
     ncoef = len(test_coef)
 
     # Null design matrix
@@ -116,12 +158,8 @@ def glm_lrt(glmfit, coef=None, contrast=None):
     LRT_pvalue = chi2.sf(np.maximum(LR, 0), df=df_test_val)
 
     # Build output table
-    if ncoef == 1:
-        logfc_cols = {'logFC': np.asarray(logFC).reshape(-1)}
-    else:
-        logfc_cols = {f'logFC.{n}': logFC[:, k] for k, n in enumerate(logfc_names)}
     table = pd.DataFrame({
-        **logfc_cols,
+        **_logfc_columns(logFC, logfc_names),
         'logCPM': glmfit['AveLogCPM'],
         'LR': LR,
         'PValue': LRT_pvalue
@@ -188,18 +226,16 @@ def glm_ql_ftest(glmfit, coef=None, contrast=None, poisson_bound=True, fc=1.0,
         test_coef = coef
         logfc_names = coef_name
     else:
-        contrast_mat = _reduce_contrast(contrast, nbeta)
+        contrast_full, contrast_mat, logfc_names, coef_name = _prepare_contrast(
+            contrast, nbeta, coef_names)
         reform = contrast_as_coef(design, contrast_mat, first=True)
         test_coef = reform['coef']
         design = reform['design']
-        if len(test_coef) > 1:
-            coef_name = f"LR test on {len(test_coef)} degrees of freedom"
-        else:
-            c = contrast_mat[:, 0]
-            coef_name = " ".join(f"{c[j]:g}*{coef_names[j]}" for j in range(nbeta) if c[j] != 0)
-        logFC = (glmfit['coefficients'] @ contrast_mat) / np.log(2)
-        logFCt = logFC if unshrunk is None else (np.asarray(unshrunk) @ contrast_mat) / np.log(2)
-        logfc_names = [str(j + 1) for j in range(contrast_mat.shape[1])]
+        # logFC is reported for every contrast column; the test (and its
+        # fold-change threshold) uses the independent columns only
+        logFC = (glmfit['coefficients'] @ contrast_full) / np.log(2)
+        coefs_t = glmfit['coefficients'] if unshrunk is None else np.asarray(unshrunk)
+        logFCt = (coefs_t @ contrast_mat) / np.log(2)
     ncoef = len(test_coef)
 
     if lfc is None:
@@ -258,11 +294,7 @@ def glm_ql_ftest(glmfit, coef=None, contrast=None, poisson_bound=True, fc=1.0,
             pois_pvalue = pois_res['table']['PValue'].to_numpy(dtype=np.float64)
             F_pvalue[below] = np.maximum(F_pvalue[below], pois_pvalue)
 
-    if ncoef == 1:
-        logfc_cols = {'logFC': np.asarray(logFC).reshape(-1)}
-    else:
-        logfc_cols = {f'logFC.{n}': logFC[:, k] for k, n in enumerate(logfc_names)}
-    table = pd.DataFrame({**logfc_cols, 'logCPM': glmfit['AveLogCPM'],
+    table = pd.DataFrame({**_logfc_columns(logFC, logfc_names), 'logCPM': glmfit['AveLogCPM'],
                           'F': F_stat, 'PValue': F_pvalue})
 
     out = dict(glmfit)
