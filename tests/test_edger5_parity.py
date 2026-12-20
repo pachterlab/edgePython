@@ -182,9 +182,14 @@ def test_optimize_brent_reproduces_r_optimize():
 def test_cox_reid_dispersion_and_adjusted_profile_lik_match_edger():
     from edgepython.dispersion_lowlevel import adjusted_profile_lik, disp_cox_reid
     offset = np.tile(OFFSET, (COUNTS.shape[0], 1))
-    for i, design in enumerate(["oneway", "additive"]):
+    # dispCoxReid's Brent search stops at tol = 1e-5 on the fourth-root scale,
+    # about 7e-6 in the dispersion here. With the additive design the profile
+    # likelihoods differ from edgeR's by up to 7e-9 a gene, enough to change
+    # where the search stops, so that answer agrees only to the search's own
+    # tolerance. (edgeR 5.0.1 and the 4.99.8 reference differ by 2.3e-5 too.)
+    for i, (design, rel) in enumerate([("oneway", 1e-6), ("additive", 1e-4)]):
         assert disp_cox_reid(COUNTS, _as_array(INPUTS[design]), offset=OFFSET) == \
-            pytest.approx(_edger("disp_cox_reid")[i], rel=1e-6)
+            pytest.approx(_edger("disp_cox_reid")[i], rel=rel)
     # All-zero genes have zero fitted values, which contribute no likelihood,
     # and a Cox-Reid term of -log(1e-10) per coefficient
     for design, key in [("additive", "apl"), ("oneway", "apl_oneway")]:
